@@ -123,7 +123,6 @@ set CompileOptionsToTest {
   SQLITE_ENABLE_MEMSYS
   SQLITE_ENABLE_MODULE_COMMENTS
   SQLITE_ENABLE_MULTIPLEX
-  SQLITE_ENABLE_MULTITHREADED_CHECKS
   SQLITE_ENABLE_NORMALIZE
   SQLITE_ENABLE_NULL_TRIM
   SQLITE_ENABLE_OFFSET_SQL_FUNC
@@ -152,6 +151,7 @@ set CompileOptionsToTest {
   SQLITE_ENABLE_VFSTRACE
   SQLITE_ENABLE_WHERETRACE
   SQLITE_ENABLE_ZIPVFS
+  SQLITE_THREAD_MISUSE_WARNINGS
 }
 
 # Parse command-line options.
@@ -200,8 +200,8 @@ foreach sym $CompileOptionsToTest {
   } else {
     set opts OPT_FEATURE_FLAGS=-D$sym
   }
-  puts            "make tidy sqlite3.lo $opts"
-  if {[catch {exec make tidy sqlite3.lo $opts >& $logfile}]} {
+  puts            "make tidy sqlite3.o $opts"
+  if {[catch {exec make tidy sqlite3.o $opts >& $logfile}]} {
     puts "BUILD FAILED: see $logfile for details"
     if {[info exists FailIsOk($sym)]} {
       set Failure($sym) 1

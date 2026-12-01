@@ -37,7 +37,7 @@ namespace eval trd {
   set tcltest(win.Windows-Memdebug)       veryquick
   set tcltest(win.Windows-Win32Heap)      veryquick
   set tcltest(win.Windows-Sanitize)       veryquick
-  set tcltest(win.Default)                full
+  set tcltest(win.Default)                {full win_unc_locking}
 
   # Extra [make xyz] tests that should be run for various builds.
   #
@@ -72,12 +72,12 @@ namespace eval trd {
   # The following mirrors the set of test suites invoked by "all.test".
   #
   set all_configs {
-    full no_optimization memsubsys1 memsubsys2 singlethread 
-    multithread onefile utf16 exclusive persistent_journal 
+    full no_optimization memsubsys1 memsubsys2 singlethread
+    multithread onefile utf16 exclusive persistent_journal
     persistent_journal_error no_journal no_journal_error
-    autovacuum_ioerr no_mutex_try fullmutex journaltest 
-    inmemory_journal pcache0 pcache10 pcache50 pcache90 
-    pcache100 prepare mmap
+    autovacuum_ioerr no_mutex_try fullmutex journaltest
+    inmemory_journal pcache0 pcache10 pcache50 pcache90
+    pcache100 prepare mmap session_eec session_strm
   }
 
   #-----------------------------------------------------------------------
@@ -91,17 +91,18 @@ namespace eval trd {
     -DSQLITE_ENABLE_STMT_SCANSTATUS
   }
 
-  # These two are used by [testrunner.tcl mdevtest] (All-O0) and 
+  # These two are used by [testrunner.tcl mdevtest] (All-O0) and
   # [testrunner.tcl sdevtest] (All-Sanitize).
   #
   set build(All-Debug) {
-    --enable-debug --enable-all
+    --with-debug --enable-all
     -DSQLITE_ENABLE_ORDERED_SET_AGGREGATES
+    -DSQLITE_ENABLE_NORMALIZE
   }
   set build(All-O0) {
     -O0 --enable-all
   }
-  set build(All-Sanitize) { 
+  set build(All-Sanitize) {
     -DSQLITE_OMIT_LOOKASIDE=1
     --enable-all -fsanitize=address,undefined -fno-sanitize-recover=undefined
   }
@@ -110,12 +111,14 @@ namespace eval trd {
     CC=clang -fsanitize=address,undefined -fno-sanitize-recover=undefined
     -DSQLITE_ENABLE_STAT4
     -DSQLITE_OMIT_LOOKASIDE=1
+    -DSQLITE_ENABLE_NORMALIZE
     -DCONFIG_SLOWDOWN_FACTOR=5.0
     -DSQLITE_ENABLE_RBU
-    --enable-debug
+    --with-debug
     --enable-all
   }
   set build(Stdcall) {
+    -DWITHOUT_JIMSH=1
     -DUSE_STDCALL=1
     -DSQLITE_USE_ONLY_WIN32=1
     -O2
@@ -134,12 +137,14 @@ namespace eval trd {
     -DHAVE_STRCHRNUL=0
     -DHAVE_USLEEP=0
     -DHAVE_UTIME=0
+    -DHAVE_MREMAP=0
   }
   set build(Unlock-Notify) {
     -O2
     -DSQLITE_ENABLE_UNLOCK_NOTIFY
     -DSQLITE_THREADSAFE
     -DSQLITE_TCL_DEFAULT_FULLMUTEX=1
+    -DSQLITE_OMIT_AUTOINIT=1
   }
   set build(Secure-Delete) {
     -O2
@@ -167,6 +172,7 @@ namespace eval trd {
     -DSQLITE_SOUNDEX=1
     -DSQLITE_ENABLE_ATOMIC_WRITE=1
     -DSQLITE_ENABLE_MEMORY_MANAGEMENT=1
+    -DSQLITE_ENABLE_NORMALIZE
     -DSQLITE_ENABLE_OVERSIZE_CELL_CHECK=1
     -DSQLITE_ENABLE_STAT4
     -DSQLITE_ENABLE_STMT_SCANSTATUS
@@ -182,17 +188,19 @@ namespace eval trd {
     -DSQLITE_ENABLE_FTS3=1
     -DSQLITE_ENABLE_RTREE=1
     -DSQLITE_ENABLE_MEMSYS5=1
+    -DSQLITE_ENABLE_NORMALIZE
     -DSQLITE_ENABLE_COLUMN_METADATA=1
     -DSQLITE_ENABLE_STAT4
     -DSQLITE_ENABLE_HIDDEN_COLUMNS
     -DSQLITE_MAX_ATTACHED=125
     -DSQLITE_MUTATION_TEST
+    -DSQLITE_THREAD_MISUSE_ABORT
     --enable-fts5
   }
   set build(Debug-Two) {
     -DSQLITE_DEFAULT_MEMSTATUS=0
     -DSQLITE_MAX_EXPR_DEPTH=0
-    --enable-debug
+    --with-debug
   }
   set build(Fast-One) {
     -O6
@@ -298,6 +306,7 @@ namespace eval trd {
     -DSQLITE_ENABLE_FTS3=1
     -DSQLITE_ENABLE_FTS3_PARENTHESIS=1
     -DSQLITE_ENABLE_FTS3_TOKENIZER=1
+    -DSQLITE_ENABLE_NORMALIZE=1
     -DSQLITE_ENABLE_PERSIST_WAL=1
     -DSQLITE_ENABLE_PURGEABLE_PCACHE=1
     -DSQLITE_ENABLE_RTREE=1
@@ -352,11 +361,11 @@ namespace eval trd {
   set build(Windows-Win32Heap) {
     WIN32HEAP=1
     DEBUG=4
+    ENABLE_SETLK=1
   }
   set build(Windows-Sanitize) {
     ASAN=1
   }
-
 }
 
 
@@ -417,7 +426,7 @@ proc trd_extras {platform bld} {
 
 # Usage: 
 #
-#     trd_fuzztest_data
+#     trd_fuzztest_data $buildname $bNoSan
 #
 # This returns data used by testrunner.tcl to run commands equivalent 
 # to [make fuzztest]. The returned value is a list, which should be
@@ -437,16 +446,25 @@ proc trd_extras {platform bld} {
 # directory containing this file). "fuzzcheck" and "sessionfuzz" have .exe
 # extensions on windows.
 #
-proc trd_fuzztest_data {} {
+proc trd_fuzztest_data {buildname bNoSan} {
   set EXE ""
   set lFuzzDb    [glob [file join $::testdir fuzzdata*.db]] 
   set lSessionDb [glob [file join $::testdir sessionfuzz-data*.db]]
+  set sanBuilds {All-Debug Apple Have-Not Update-Delete-Limit}
 
-  if {$::tcl_platform(platform)=="windows"} {
+  if {$::tcl_platform(os) eq "Windows NT"} {
     return [list fuzzcheck.exe $lFuzzDb]
+  } else {
+    set lRet [list [trd_get_bin_name fuzzcheck] $lFuzzDb]
+    if {$bNoSan==0 && [lsearch $sanBuilds $buildname]>=0} {
+      lappend lRet [trd_get_bin_name fuzzcheck-asan] $lFuzzDb 
+      if {$::tcl_platform(os) ne "OpenBSD"} {
+        lappend lRet [trd_get_bin_name fuzzcheck-ubsan] $lFuzzDb 
+      }
+    }
+    lappend lRet {sessionfuzz run} $lSessionDb
+    return $lRet
   }
-
-  return [list fuzzcheck $lFuzzDb {sessionfuzz run} $lSessionDb]
 }
 
 
@@ -456,65 +474,78 @@ proc trd_all_configs {} {
 }
 
 proc trimscript {text} {
-  set text [string map {"\n    " "\n"} [string trim $text]]
+  set text [string map {"\n      " "\n"} [string trim $text]]
+  set text [string map {"\n\n" "\n"} $text]
+  return $text
 }
 
-proc make_sh_script {srcdir opts cflags makeOpts configOpts} {
+proc make_sh_script {srcdir opts cflags makeOpts configOpts {targets {}}} {
 
   set tcldir [::tcl::pkgconfig get libdir,install]
   set myopts ""
   if {[info exists ::env(OPTS)]} {
     append myopts "# From environment variable:\n"
-    append myopts "OPTS=$::env(OPTS)\n\n"
+    append myopts "OPTS=\"$::env(OPTS)\"\n\n"
   }
   foreach o [lsort $opts] { 
     append myopts "OPTS=\"\$OPTS $o\"\n"
   }
 
-  return [trimscript [subst -nocommands {
-    set -e
-    if [ "\$#" -ne 1 ] ; then
-      echo "Usage: \$0 <target>"
-      exit -1
-    fi
-    
-    SRCDIR="$srcdir"
-    TCLDIR="$tcldir"
-    
-    if [ ! -f Makefile ] ; then
-      \$SRCDIR/configure --with-tcl=\$TCLDIR $configOpts 
-    fi
-    
-    $myopts
-    CFLAGS="$cflags"
-    
-    make \$1 "CFLAGS=\$CFLAGS" "OPTS=\$OPTS" $makeOpts
+  set out "set -e\n"
+  if {[llength $targets]==0} {
+    set out [trimscript {
+      if [ "$#" -lt 1 ] ; then
+        echo "Usage: $0 <target>"
+        exit -1
+      fi
+    }]\n
+  }
+  append out [trimscript [subst -nocommands {
+      SRCDIR="$srcdir"
+      TCLDIR="$tcldir"
+      if [ ! -f Makefile ] ; then
+        \$SRCDIR/configure --with-tcl=\$TCLDIR $configOpts 
+      fi
+      $myopts
+      CFLAGS="$cflags"
+  }]]\n
+  if {[llength $targets]==0} {set targets {$*}}
+  append out [trimscript [subst -nocommands {
+      make $targets "CFLAGS=\$CFLAGS" "OPTS=\$OPTS" $makeOpts
   }]]
+  return $out
 }
 
 # Generate the text of a *.bat script.
 #
-proc make_bat_file {srcdir opts cflags makeOpts} {
+proc make_bat_file {srcdir opts cflags makeOpts {targets {}}} {
   set srcdir [file nativename [file normalize $srcdir]]
-
-  return [trimscript [subst -nocommands {
-    set TARGET=%1
-    set TMP=%CD%
-    nmake /f $srcdir\\Makefile.msc TOP="$srcdir" %TARGET% "CCOPTS=$cflags" "OPTS=$opts" $makeOpts
-  }]]
+  set makefile $srcdir\\Makefile.msc
+  if {[llength $targets]==0} {
+    return [trimscript [subst -nocommands {
+      set TARGET=%1
+      set TMP=%CD%
+      nmake /f $makefile TOP="$srcdir" %TARGET% "CCOPTS=$cflags" "OPTS=$opts" $makeOpts
+    }]]
+  } else {
+    return [trimscript [subst -nocommands {
+      set TMP=%CD%
+      nmake /f $makefile TOP="$srcdir" $targets "CCOPTS=$cflags" "OPTS=$opts" $makeOpts
+    }]]
+  }
 }
 
 
 # Generate the text of a shell script.
 #
-proc make_script {cfg srcdir bMsvc} {
+proc make_script {cfg srcdir bMsvc {targets {}}} {
   set opts       [list]                         ;# OPTS value
   set cflags     [expr {$bMsvc ? "-Zi" : "-g"}] ;# CFLAGS value
   set makeOpts   [list]                         ;# Extra args for [make]
   set configOpts [list]                         ;# Extra args for [configure]
 
   # Define either SQLITE_OS_WIN or SQLITE_OS_UNIX, as appropriate.
-  if {$::tcl_platform(platform)=="windows"} {
+  if {$::tcl_platform(os) eq "Windows NT"} {
     lappend opts -DSQLITE_OS_WIN=1
   } else {
     lappend opts -DSQLITE_OS_UNIX=1
@@ -563,7 +594,7 @@ proc make_script {cfg srcdir bMsvc} {
           }
           --enable-fts5 {
             lappend opts -DSQLITE_ENABLE_FTS5
-          } 
+          }
           --enable-shared {
             lappend makeOpts USE_CRT_DLL=1 DYNAMIC_SHELL=1
           }
@@ -573,7 +604,7 @@ proc make_script {cfg srcdir bMsvc} {
           }
           --enable-all {
           }
-          --enable-debug {
+          --with-debug {
             # lappend makeOpts OPTIMIZATIONS=0
             lappend opts -DSQLITE_DEBUG
           }
@@ -607,9 +638,9 @@ proc make_script {cfg srcdir bMsvc} {
   }
 
   if {$bMsvc==0} {
-    set zRet [make_sh_script $srcdir $opts $cflags $makeOpts $configOpts]
+    return [make_sh_script $srcdir $opts $cflags $makeOpts $configOpts $targets]
   } else {
-    set zRet [make_bat_file $srcdir $opts $cflags $makeOpts]
+    return [make_bat_file $srcdir $opts $cflags $makeOpts $targets]
   }
 }
 
@@ -626,7 +657,7 @@ proc make_script {cfg srcdir bMsvc} {
 # directory of that containing this script). MSVC is a boolean - true to
 # use the MSVC compiler, false otherwise.
 #
-proc trd_buildscript {config srcdir bMsvc} {
+proc trd_buildscript {config srcdir bMsvc {targets {}}} {
   trd_import
 
   # Ensure that the named configuration exists.
@@ -640,7 +671,7 @@ proc trd_buildscript {config srcdir bMsvc} {
   }
 
   # Generate and return the script.
-  return [make_script $build($config) $srcdir $bMsvc]
+  return [make_script $build($config) $srcdir $bMsvc $targets]
 }
 
 # Usage:
@@ -674,4 +705,16 @@ proc trd_test_script_properties {path} {
   }
 
   set trd_test_script_properties_cache($path)
+}
+
+# Usage:
+#
+#    trd_get_bin_name executable-file-name
+#
+# If the tcl platform is "unix", return $bin, else return
+# ${bin}.exe.
+proc trd_get_bin_name {bin} {
+  global tcl_platform
+  if {"unix" eq $tcl_platform(platform)} {return $bin}
+  return $bin.exe
 }
