@@ -8,11 +8,11 @@ If you need a specific version of SQLite, or specific SQLite compilation options
 
 
 
-**January 2, 2025: Update SQLite to 3.47.2** ([changelog](https://github.com/swiftlyfalling/SQLiteLib/commits/master)).
+**December 1, 2026: Update SQLite to 3.54.1** ([changelog](https://github.com/swiftlyfalling/SQLiteLib/commits/master)).
 
-**Requirements**: iOS 8.0+ / OSX 10.9+, Xcode 7.3+
+**Requirements**: iOS 15.0+ / macOS 12.0+
 
-**SQLite Included:** **[3.47.2](https://www.sqlite.org/releaselog/3_47_2.html)**
+**SQLite Included:** **[3.54.1](https://www.sqlite.org/releaselog/3_54_1.html)**
 
 
 
