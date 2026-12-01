@@ -375,6 +375,27 @@ do_execsql_test json102-440-3 {
 do_execsql_test json102-440-4 {
   SELECT json(jsonb_remove(jsonb('[0,1,2,3,4]'),'$[2]'));
 } {{[0,1,3,4]}}
+do_execsql_test json102-445-1 {
+  SELECT json_remove('[0,1,2,3,4]','$[5]');
+} {{[0,1,2,3,4]}}
+do_execsql_test json102-445-2 {
+  SELECT json_remove('[0,1,2,3,4]','$[6]');
+} {{[0,1,2,3,4]}}
+do_execsql_test json102-445-3 {
+  SELECT json_remove('[0,1,2,3,4]','$[4294967295]');
+} {{[0,1,2,3,4]}}
+do_execsql_test json102-445-4 {
+  SELECT json_remove('[0,1,2,3,4]','$[4294967296]');
+} {{[0,1,2,3,4]}}
+do_execsql_test json102-445-5 {
+  SELECT json_remove('[0,1,2,3,4]','$[4294967297]');
+} {{[0,1,2,3,4]}}
+do_execsql_test json102-445-6 {
+  SELECT json_remove('[0,1,2,3,4]','$[42949672950]');
+} {{[0,1,2,3,4]}}
+do_execsql_test json102-445-7 {
+  SELECT json_remove('[0,1,2,3,4]','$[42949672960]');
+} {{[0,1,2,3,4]}}
 do_execsql_test json102-450 {
   SELECT json_remove('[0,1,2,3,4]','$[2]','$[0]');
 } {{[1,3,4]}}
@@ -745,6 +766,30 @@ do_execsql_test json102-1610 {
   5 {{"b":9}} json {{"b":9}} text    {{"b":9}} json       \
   6 {}        null {}        null    {}        null
 ]
+do_execsql_test json102-1620 {
+  DELETE FROM t1;
+  INSERT INTO t1(x) VALUES('[null,123,4.5,"six",[7,8],{"b":9}]');
+  WITH c(y) AS (VALUES(0),(1),(2),(3),(4),(5),(6))
+  SELECT
+    y,
+    x->y AS '->',
+    CASE WHEN subtype(if(json_valid(x),x->y)) THEN 'json'
+         ELSE typeof(x->y) END AS 'type',
+    x->>y AS '->>',
+    CASE WHEN subtype(x->>y) THEN 'json' ELSE typeof(x->>y) END AS 'type',
+    json_extract(x,format('$[%d]',y)) AS 'json_extract',
+    CASE WHEN subtype(json_extract(x,format('$[%d]',y)))
+      THEN 'json' ELSE typeof(json_extract(x,format('$[%d]',y))) END AS 'type'
+  FROM c, t1 ORDER BY y;    
+} [list \
+  0 null      json {}        null    {}        null       \
+  1 123       json 123       integer 123       integer    \
+  2 4.5       json 4.5       real    4.5       real       \
+  3 {"six"}   json six       text    six       text       \
+  4 {[7,8]}   json {[7,8]}   text    {[7,8]}   json       \
+  5 {{"b":9}} json {{"b":9}} text    {{"b":9}} json       \
+  6 {}        null {}        null    {}        null
+]
 
 reset_db
 do_execsql_test json102-1700 {
@@ -794,5 +839,36 @@ do_execsql_test json102-1831 {
   SELECT '["zero","one","two"]'->1;
 } {{"one"}}
 
+# Bug 2026-10-11T18:32:23Z
+#
+do_execsql_test json102-1900 {
+  SELECT json_set('[0x1F]', '$[1]', 2),
+         json_valid(json_set('[0x1F]', '$[1]', 2));
+} {{[31,2]} 1}
+do_execsql_test json102-1900 {
+  SELECT typeof(jsonb_set('[0x1F]', '$[1]', 2)),
+         json_valid(jsonb_set('[0x1F]', '$[1]', 2),6);
+} {blob 1}
+do_execsql_test json102-1910 {
+  SELECT json_set('[0x1F]', '$[1]', 2),
+         json_valid(' '||json_set('[0x1F]', '$[1]', 2));
+} {{[31,2]} 1}
+do_execsql_test json102-1920 {
+  SELECT json_set('[0x1F]', '$[1]', 2),
+         json_valid('[31,2]');
+} {{[31,2]} 1}
+do_execsql_test json102-1930 {
+  SELECT json_valid('[31,2]'),
+         json_set('[0x1F]', '$[1]', 2);
+} {1 {[31,2]}}
+do_execsql_test json102-1940 {
+  SELECT json_valid(json_set('{k:1}','$.v', printf('%.*c',120,'x')));
+} {1}
+do_execsql_test json102-1940 {
+  SELECT json_valid(jsonb_set('{k:1}','$.v', printf('%.*c',120,'x')),6);
+} {1}
+do_execsql_test json102-1950 {
+  SELECT json_valid(json_set('{k:1}','$.v', printf('%.*c',120,'x'))||' ');
+} {1}
 
 finish_test

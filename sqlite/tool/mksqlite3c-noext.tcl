@@ -57,7 +57,7 @@ close $in
 #
 set out [open sqlite3.c w]
 # Force the output to use unix line endings, even on Windows.
-fconfigure $out -translation lf
+fconfigure $out -translation binary
 set today [clock format [clock seconds] -format "%Y-%m-%d %H:%M:%S UTC" -gmt 1]
 puts $out [subst \
 {/******************************************************************************
@@ -137,6 +137,7 @@ set cdecllist {
   sqlite3_log
   sqlite3_mprintf
   sqlite3_snprintf
+  sqlite3_str_appendf
   sqlite3_test_control
   sqlite3_vtab_config
 }

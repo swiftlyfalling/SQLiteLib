@@ -100,7 +100,7 @@ proc do_fileopen_test {prefix sql} {
 execsql { CREATE TABLE abc(a PRIMARY KEY, b, c); }
 db close
 
-if {$tcl_platform(platform)!="windows"} {
+if {$tcl_platform(platform) ne "windows"} {
   do_fileopen_test misc7-6.1 {
     BEGIN;
     INSERT INTO abc VALUES(1, 2, 3);
@@ -390,7 +390,7 @@ do_test misc7-16.X {
 # These tests do not work on windows due to restrictions in the
 # windows file system.
 #
-if {$tcl_platform(platform)!="windows"} {
+if {$tcl_platform(platform) ne "windows"} {
 
   # Some network filesystems (ex: AFP) do not support setting read-only
   # permissions.  Only run these tests if full unix permission setting
@@ -534,7 +534,7 @@ do_test misc7-22.4 {
 catch { db close }
 forcedelete test.db
 
-if {$::tcl_platform(platform)=="unix"
+if {$::tcl_platform(platform) eq "unix"
  && [atomic_batch_write test.db]==0
 } {
   reset_db
@@ -568,6 +568,29 @@ if {$::tcl_platform(platform)=="unix"
     db close
     forcedelete tst
   } {}
+}
+
+#-------------------------------------------------------------------------
+reset_db
+foreach {tn rp} {
+  1 45 
+  2 4294967295
+  3 4294967296
+  4 4294967297
+} {
+  reset_db
+  set rp [expr $rp]
+  do_execsql_test 24.$tn.1 {
+    CREATE TABLE t1(a, b, c);
+    PRAGMA writable_schema = 1;
+    UPDATE sqlite_schema SET rootpage = $rp;
+  }
+  db close
+  sqlite3 db test.db
+
+  do_catchsql_test 24.$tn.2 {
+    SELECT * FROM t1
+  } {1 {malformed database schema (t1) - invalid rootpage}}
 }
 
 finish_test
